@@ -3,7 +3,6 @@ from pathlib import Path
 from contextlib import contextmanager
 from fastapi import FastAPI, Request, HTTPException, Depends
 from fastapi.responses import FileResponse, JSONResponse, Response, HTMLResponse
-from fastapi.staticfiles import StaticFiles
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 import httpx
@@ -64,7 +63,6 @@ with db() as c:
     ''')
 
 app = FastAPI(title='Research Chat', docs_url=None, redoc_url=None, openapi_url=None)
-app.mount('/static', StaticFiles(directory=ROOT/'static'), name='static')
 security = HTTPBasic()
 
 @app.middleware('http')
@@ -108,7 +106,15 @@ def state(c, s):
             'code':s['code'] if s['status']=='completed' else None, 'pid':s['pid']}
 
 @app.get('/')
-def index(): return FileResponse(ROOT/'static'/'index.html')
+def index(): return FileResponse(ROOT/'index.html', media_type='text/html')
+
+# Keep the existing browser URLs, but serve only the two public assets.
+# Never mount the repository root: it contains private research files.
+@app.get('/static/app.js')
+def javascript(): return FileResponse(ROOT/'app.js', media_type='application/javascript')
+
+@app.get('/static/style.css')
+def stylesheet(): return FileResponse(ROOT/'style.css', media_type='text/css')
 @app.get('/api/config')
 def config(): return {'demo':MODE=='demo','min_seconds':MIN_SECONDS,'min_turns':MIN_TURNS,'max_turns':MAX_TURNS,'consent':CONSENT}
 @app.get('/api/state')

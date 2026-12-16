@@ -7,6 +7,14 @@ from app import app
 def test_flow():
     c=TestClient(app)
     assert c.get('/').status_code==200
+    assert '营销方案讨论' in c.get('/').text
+    assert c.get('/static/app.js').status_code==200
+    assert 'javascript' in c.get('/static/app.js').headers['content-type']
+    assert c.get('/static/style.css').status_code==200
+    assert 'text/css' in c.get('/static/style.css').headers['content-type']
+    for name in ('app.py','system_prompt.txt','.env','consent.txt','data/study.sqlite3','README.md'):
+        assert c.get('/static/'+name).status_code==404
+        assert c.get('/'+name).status_code==404
     assert c.get('/api/state').status_code==401
     assert c.post('/api/start',json={'access_code':'wrong','consent':True}).status_code==403
     x=c.post('/api/start',json={'access_code':'demo','external_id':'pilot1','consent':True}).json()

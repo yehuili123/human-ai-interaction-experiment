@@ -1,4 +1,15 @@
-# Credamo × DeepSeek | 协作沟通实验 V1.0
+# Credamo × DeepSeek | 协作沟通实验 V1.1（GitHub / Railway 平铺版）
+
+
+## GitHub / Railway 快速部署（演示模式）
+
+1. 解压 ZIP。将其中所有文件直接上传到 GitHub 私有仓库根目录（与 Dockerfile 同级），不要上传 ZIP 本身，也不要套一层文件夹。如果已经上传过 V1.0 的平铺文件，直接上传同名文件并提交覆盖即可。Mac 可按 Command + Shift + . 显示隐藏文件，再全选上传。三个隐藏文件是安全配置模板，不含真实密钥；即使浏览器未上传它们，演示构建也不依赖它们，但后续应补齐。绝不上传实际 .env、数据库或聊天记录。
+2. Railway 使用现有服务，Settings 的 Root Directory 留空或设为 /，确保使用仓库根目录的 Dockerfile。若之前手动设置了其他 Start Command，请清除，使用 Dockerfile 的默认命令。容器会监听 Railway 注入的 PORT（未设置则 8000）。
+3. 在 Variables 中设置 MODE=demo、MIN_SECONDS=0（快速测试）、MIN_TURNS=4、MAX_TURNS=12、SECURE_COOKIE=1，并设置独立强 ADMIN_PASSWORD 和 STUDY_ACCESS_CODE。不要填真实 API Key。确认后 Redeploy。测试完成后把 MIN_SECONDS 恢复为 240 或获批的实验参数。
+4. 部署成功后再通过 Settings / Networking 生成 HTTPS 域名（若需手动填写目标端口，使用实际 PORT，未设置时为 8000）。先由研究者测试，不向被试发放。
+5. 演示数据库默认位于容器 /app/data/study.sqlite3，重部署可能丢失。正式采集前必须配置 Railway 持久化卷（例如挂载 /app/data），检查容器用户写入权限及重部署后数据仍可读取，或改用团队批准的持久化方案。正式实验须使用独立数据库。
+
+V1.1 仅修改部署布局、静态文件路由及容器端口处理，不改变实验操纵和数据逻辑。网页只公开指定的 JS/CSS 文件，不公开仓库目录。真实 API、Railway 公网访问及持久化尚未实测。
 
 ## 先在自己电脑试运行（不花 API 费用）
 
