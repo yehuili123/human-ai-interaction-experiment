@@ -1,14 +1,160 @@
-const $=id=>document.getElementById(id);let s=null,busy=false,baseTime=0,baseAt=0,configuration=null;
-async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:body===undefined?{}:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),credentials:'same-origin'});let j;try{j=await r.json()}catch{throw Error('网络响应异常，请重试')}if(!r.ok){let e=Error(typeof j.detail==='string'?j.detail:'提交内容无效');e.status=r.status;throw e}return j}
-function error(e){$('error').textContent=e?.message||'';$('error').hidden=!e}
-function page(id){for(const x of ['start','chat','done','withdrawn'])$(x).hidden=x!==id}
-function elapsed(){return baseTime+Math.floor((Date.now()-baseAt)/1000)}
-function controls(){if(!s||s.status!=='active')return;const remain=Math.max(0,s.min_seconds-elapsed());$('timer').textContent=remain?`最低互动时间剩余 ${Math.floor(remain/60)}:${String(remain%60).padStart(2,'0')}`:'已达到最低互动时间';$('turns').textContent=`有效互动 ${s.turns} / ${s.min_turns} 轮（最多 ${s.max_turns} 轮）`;$('send').disabled=busy||s.turns>=s.max_turns||!$('message').value.trim();$('finish').disabled=busy||remain>0||s.turns<s.min_turns||!$('output').value.trim();$('hint').textContent=busy?'互动伙伴正在回复……':s.turns>=s.max_turns?'已达到互动上限，请在满足最低时间后提交。':'请根据对话内容自然交流，无需发送无意义的消息。'}
-function render(next){s=next;baseTime=s.elapsed;baseAt=Date.now();if(s.status==='completed'){page('done');$('code').textContent=s.code;return}if(s.status==='withdrawn'){page('withdrawn');return}page('chat');$('partner').textContent=s.label;$('identity').textContent=s.label==='AI互动伙伴'?'本轮您将与 AI 系统交流。':s.mode==='demo'?'演示：模拟参与者 A（预设回复）':'本轮您将与另一位参与者交流。';$('history').replaceChildren();for(const m of s.history){const div=document.createElement('div');div.className='bubble '+m.role;div.textContent=m.text;$('history').append(div)}$('history').scrollTop=$('history').scrollHeight;controls()}
-async function init(){try{configuration=await api('config');$('demo').hidden=!configuration.demo;$('consent').textContent=configuration.consent;if(configuration.demo)$('access').value='demo';const id=new URLSearchParams(location.search).get('pid');if(id)$('external').value=id;try{render(await api('state'))}catch(e){if(e.status===401)page('start');else throw e}}catch(e){error(e)}}
-$('begin').onclick=async()=>{error();$('begin').disabled=true;try{render(await api('start',{access_code:$('access').value,external_id:$('external').value,consent:$('agree').checked}))}catch(e){error(e)}finally{$('begin').disabled=false}};
-$('chat-form').onsubmit=async e=>{e.preventDefault();if(busy||!s||s.turns>=s.max_turns)return;const message=$('message').value.trim();if(!message)return;busy=true;error();controls();try{const id=crypto.randomUUID?crypto.randomUUID():`${Date.now()}-${Math.random().toString(36).slice(2)}`;const result=await api('chat',{message,request_id:id});$('message').value='';render(result)}catch(e){error(e);try{render(await api('state'))}catch{}}finally{busy=false;controls()}};
-$('message').addEventListener('input',controls);$('output').addEventListener('input',controls);$('finish').onclick=async()=>{busy=true;controls();error();try{render(await api('finish',{output:$('output').value}))}catch(e){error(e)}finally{busy=false;controls()}};
-$('withdraw').onclick=async()=>{if(!confirm('确定退出并删除本环节的聊天记录？'))return;try{await api('withdraw',{});page('withdrawn')}catch(e){error(e)}};
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(s.code);$('copyhint').textContent='已复制。请返回原问卷。'}catch{$('copyhint').textContent='请手动选中完成码并复制。'}};
-setInterval(controls,1000);init();
+const $ = id => document.getElementById(id);
+let s = null, busy = false, baseTime = 0, baseAt = 0, configuration = null;
+
+async function api(path, body) {
+  const response = await fetch('/api/' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: body === undefined ? {} : {'Content-Type': 'application/json'},
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: 'same-origin'
+  });
+  let json;
+  try { json = await response.json(); } catch { throw Error('网络响应异常，请重试'); }
+  if (!response.ok) {
+    const error = Error(typeof json.detail === 'string' ? json.detail : '提交内容无效');
+    error.status = response.status;
+    throw error;
+  }
+  return json;
+}
+
+function showError(error) {
+  $('error').textContent = error?.message || '';
+  $('error').hidden = !error;
+}
+
+function page(id) {
+  for (const section of ['start', 'chat', 'done', 'withdrawn']) $(section).hidden = section !== id;
+}
+
+function elapsed() { return baseTime + Math.floor((Date.now() - baseAt) / 1000); }
+
+function controls() {
+  if (!s || s.status !== 'active') return;
+  const remain = Math.max(0, s.min_seconds - elapsed());
+  $('timer').textContent = remain
+    ? `最低互动时间剩余 ${Math.floor(remain / 60)}:${String(remain % 60).padStart(2, '0')}`
+    : '已达到最低互动时间';
+  $('turns').textContent = `有效互动 ${s.turns} / ${s.min_turns} 轮（最多 ${s.max_turns} 轮）`;
+  $('send').disabled = busy || s.turns >= s.max_turns || !$('message').value.trim();
+  $('finish').disabled = busy || remain > 0 || s.turns < s.min_turns || !$('output').value.trim();
+  $('hint').textContent = busy
+    ? '互动伙伴正在回复……'
+    : s.turns >= s.max_turns
+      ? '已达到互动上限，请在满足最低时间后提交。'
+      : '请根据对话内容自然交流，无需发送无意义的消息。';
+}
+
+function render(next) {
+  s = next;
+  baseTime = s.elapsed;
+  baseAt = Date.now();
+  if (s.status === 'completed') {
+    page('done');
+    $('code').textContent = s.code;
+    const surveyUrl = s.survey_url || configuration?.survey_url || '';
+    if (surveyUrl) {
+      $('surveyLink').href = surveyUrl;
+      $('surveyLink').hidden = false;
+    } else {
+      $('surveyLink').hidden = true;
+    }
+    return;
+  }
+  if (s.status === 'withdrawn') { page('withdrawn'); return; }
+  page('chat');
+  const partner = s.partner || {};
+  $('partner').textContent = partner.name || '互动伙伴';
+  $('partnerRole').textContent = partner.role || '';
+  $('partnerIntro').textContent = partner.intro || '';
+  $('avatar').textContent = partner.avatar === 'bot' ? '🤖' : '👤';
+  $('avatar').classList.toggle('human-avatar', partner.avatar === 'person');
+  $('avatar').classList.toggle('ai-avatar', partner.avatar === 'bot');
+  $('history').replaceChildren();
+  for (const message of s.history) {
+    const bubble = document.createElement('div');
+    bubble.className = 'bubble ' + message.role;
+    bubble.textContent = message.text;
+    $('history').append(bubble);
+  }
+  $('history').scrollTop = $('history').scrollHeight;
+  controls();
+}
+
+async function init() {
+  try {
+    configuration = await api('config');
+    $('consent').textContent = configuration.consent;
+    const externalId = new URLSearchParams(location.search).get('pid');
+    if (externalId) $('external').value = externalId;
+    try { render(await api('state')); }
+    catch (error) {
+      if (error.status === 401) page('start');
+      else throw error;
+    }
+  } catch (error) { showError(error); }
+}
+
+$('begin').onclick = async () => {
+  showError();
+  $('begin').disabled = true;
+  try {
+    render(await api('start', {
+      access_code: $('access').value,
+      external_id: $('external').value,
+      consent: $('agree').checked
+    }));
+  } catch (error) { showError(error); }
+  finally { $('begin').disabled = false; }
+};
+
+$('chat-form').onsubmit = async event => {
+  event.preventDefault();
+  if (busy || !s || s.turns >= s.max_turns) return;
+  const message = $('message').value.trim();
+  if (!message) return;
+  busy = true;
+  showError();
+  controls();
+  try {
+    const requestId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const result = await api('chat', {message, request_id: requestId});
+    $('message').value = '';
+    render(result);
+  } catch (error) {
+    showError(error);
+    try { render(await api('state')); } catch (_) {}
+  } finally {
+    busy = false;
+    controls();
+  }
+};
+
+$('message').addEventListener('input', controls);
+$('output').addEventListener('input', controls);
+$('finish').onclick = async () => {
+  busy = true;
+  controls();
+  showError();
+  try { render(await api('finish', {output: $('output').value})); }
+  catch (error) { showError(error); }
+  finally { busy = false; controls(); }
+};
+
+$('withdraw').onclick = async () => {
+  if (!confirm('确定退出并删除本环节的聊天记录？')) return;
+  try { await api('withdraw', {}); page('withdrawn'); }
+  catch (error) { showError(error); }
+};
+
+$('copy').onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(s.code);
+    $('copyhint').textContent = '已复制。请继续填写后续问卷。';
+  } catch {
+    $('copyhint').textContent = '请手动选中完成码并复制。';
+  }
+};
+
+setInterval(controls, 1000);
+init();
