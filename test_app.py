@@ -2,6 +2,7 @@ import os, tempfile
 from pathlib import Path
 os.environ.update(MODE='demo',MIN_SECONDS='0',MIN_TURNS='2',DB_PATH=str(Path(tempfile.mkdtemp())/'test.sqlite3'),ADMIN_PASSWORD='test-admin',STUDY_ACCESS_CODE='demo',SECURE_COOKIE='0')
 from fastapi.testclient import TestClient
+import app as app_module
 from app import app
 
 def test_flow():
@@ -39,3 +40,35 @@ def test_flow():
     assert d.post('/api/withdraw',json={}).status_code==200
     data=c.get('/admin/export.json',auth=('researcher','test-admin')).json()
     assert not any(t['pid']==p['pid'] for t in data['turns'])
+
+
+def test_deepseek_api_check_is_protected_and_uses_server_key(monkeypatch):
+    app_module.KEY = 'test-server-key'
+    app_module.MODEL = 'deepseek-flash'
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+        def json(self):
+            return {
+                'model': 'deepseek-flash',
+                'choices': [{'message': {'content': 'DeepSeek API 连接测试成功。'}}],
+                'usage': {'prompt_tokens': 12, 'completion_tokens': 6},
+            }
+
+    def fake_post(url, **kwargs):
+        assert url == 'https://api.deepseek.com/chat/completions'
+        assert kwargs['headers']['Authorization'] == 'Bearer test-server-key'
+        assert kwargs['json']['model'] == 'deepseek-flash'
+        assert kwargs['json']['thinking'] == {'type': 'disabled'}
+        return FakeResponse()
+
+    monkeypatch.setattr(app_module.httpx, 'post', fake_post)
+    c = TestClient(app)
+    assert c.get('/admin/api-check').status_code == 401
+    response = c.get('/admin/api-check', auth=('researcher', 'test-admin'))
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data['ok'] is True
+    assert data['returned_model'] == 'deepseek-flash'
+    assert 'test-server-key' not in response.text

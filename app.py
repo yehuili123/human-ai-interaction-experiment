@@ -215,7 +215,56 @@ def dashboard():
     with db() as c:
         counts=c.execute('SELECT condition,status,COUNT(*) AS n FROM sessions GROUP BY condition,status').fetchall()
     rows=''.join(f'<tr><td>{r["condition"]}</td><td>{r["status"]}</td><td>{r["n"]}</td></tr>' for r in counts)
-    return HTMLResponse('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/static/style.css"><title>研究后台</title><main><h1>研究后台</h1><p>仅研究者访问。导出包含聊天记录，请安全保存。</p><table><tr><th>条件</th><th>状态</th><th>人数</th></tr>'+rows+'</table><p><a href="/admin/sessions.csv">下载被试记录 CSV</a></p><p><a href="/admin/turns.csv">下载逐轮记录 CSV</a></p><p><a href="/admin/export.json">下载完整 JSON</a></p></main></html>')
+    return HTMLResponse('<!doctype html><html lang="zh"><meta charset="utf-8"><link rel="stylesheet" href="/static/style.css"><title>研究后台</title><main><h1>研究后台</h1><p>仅研究者访问。导出包含聊天记录，请安全保存。</p><p><a href="/admin/api-check">测试 DeepSeek API 连通性</a></p><table><tr><th>条件</th><th>状态</th><th>人数</th></tr>'+rows+'</table><p><a href="/admin/sessions.csv">下载被试记录 CSV</a></p><p><a href="/admin/turns.csv">下载逐轮记录 CSV</a></p><p><a href="/admin/export.json">下载完整 JSON</a></p></main></html>')
+
+@app.get('/admin/api-check',dependencies=[Depends(admin)])
+def deepseek_api_check():
+    # One small, researcher-authenticated API request; no participant session is created.
+    if not KEY:
+        raise HTTPException(503,'未配置 DEEPSEEK_API_KEY。请在 Railway Variables 中检查。')
+    try:
+        r=httpx.post(
+            'https://api.deepseek.com/chat/completions',
+            headers={'Authorization':'Bearer '+KEY,'Content-Type':'application/json'},
+            json={
+                'model':MODEL,
+                'messages':[{'role':'user','content':'请只回复：DeepSeek API 连接测试成功。'}],
+                'thinking':{'type':'disabled'},
+                'max_tokens':32,
+                'stream':False,
+            },
+            timeout=httpx.Timeout(30,connect=10),
+        )
+        r.raise_for_status()
+        data=r.json()
+        reply=(data.get('choices') or [{}])[0].get('message',{}).get('content','')
+        if not isinstance(reply,str) or not reply.strip():
+            raise ValueError('empty response')
+        return {
+            'ok':True,
+            'configured_model':MODEL,
+            'returned_model':data.get('model',MODEL),
+            'reply':reply.strip()[:300],
+            'usage':data.get('usage',{}),
+            'note':'仅完成 API 连通性测试；参与者实验仍保持当前 MODE 设置。',
+        }
+    except httpx.HTTPStatusError as exc:
+        status=exc.response.status_code
+        if status==401:
+            detail='DeepSeek 拒绝了 API Key（HTTP 401）。请检查 Railway 中的 DEEPSEEK_API_KEY。'
+        elif status==402:
+            detail='DeepSeek 账户余额或付款状态异常（HTTP 402）。请检查 API 账户。'
+        elif status==429:
+            detail='DeepSeek 请求频率受限（HTTP 429）。请稍后重试。'
+        else:
+            detail=f'DeepSeek 返回 HTTP {status}。请检查模型名称、账户状态及 API 配置。'
+        raise HTTPException(502,detail)
+    except httpx.TimeoutException:
+        raise HTTPException(504,'DeepSeek API 请求超时，请稍后重试。')
+    except (ValueError,KeyError,IndexError,TypeError):
+        raise HTTPException(502,'DeepSeek 返回内容为空或格式异常。')
+    except httpx.HTTPError:
+        raise HTTPException(502,'无法连接 DeepSeek API，请检查服务器网络。')
 
 def export_data():
     with db() as c:

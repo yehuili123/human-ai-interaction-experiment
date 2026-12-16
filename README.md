@@ -1,4 +1,4 @@
-# Credamo × DeepSeek | 协作沟通实验 V1.1（GitHub / Railway 平铺版）
+# Credamo × DeepSeek | 协作沟通实验 V1.2（GitHub / Railway 平铺版）
 
 
 ## GitHub / Railway 快速部署（演示模式）
@@ -9,7 +9,7 @@
 4. 部署成功后再通过 Settings / Networking 生成 HTTPS 域名（若需手动填写目标端口，使用实际 PORT，未设置时为 8000）。先由研究者测试，不向被试发放。
 5. 演示数据库默认位于容器 /app/data/study.sqlite3，重部署可能丢失。正式采集前必须配置 Railway 持久化卷（例如挂载 /app/data），检查容器用户写入权限及重部署后数据仍可读取，或改用团队批准的持久化方案。正式实验须使用独立数据库。
 
-V1.1 仅修改部署布局、静态文件路由及容器端口处理，不改变实验操纵和数据逻辑。网页只公开指定的 JS/CSS 文件，不公开仓库目录。真实 API、Railway 公网访问及持久化尚未实测。
+V1.2 保留 V1.1 的实验流程，并新增受研究者 HTTP Basic 保护的 DeepSeek API 连通性测试入口 `/admin/api-check`；该测试不创建参与者会话、不改变 MODE。网页只公开指定的 JS/CSS 文件，不公开仓库目录。真实 API 连通性仍需由部署者使用自己的 API 账户验证。
 
 ## 先在自己电脑试运行（不花 API 费用）
 
@@ -54,6 +54,12 @@ DB_PATH=/private/data/study.sqlite3
 ```
 
 官方 API 文档：https://api-docs.deepseek.com/zh-cn/api/create-chat-completion/ 。本程序用 HTTP POST 调用 `/chat/completions`，完整多轮上下文、`thinking: {type: disabled}`，temperature=0.7，max_tokens=200，不在浏览器调用 API。实际连通性需用你的账号与服务器验证。
+
+## DeepSeek API 连通性测试（不切换正式实验模式）
+
+V1.2 增加研究者专用的 `/admin/api-check`。在 Railway Variables 中配置 `DEEPSEEK_API_KEY` 与 `DEEPSEEK_MODEL=deepseek-flash` 并部署后，保持 `MODE=demo`，访问 `https://你的实验域名/admin/api-check`，使用 HTTP Basic 用户名 `researcher` 和 `ADMIN_PASSWORD` 登录。该入口仅发起一条简短测试请求，不创建参与者会话、不改变随机分组，也不会将 API Key 返回给浏览器。该请求会产生少量 API 用量费用。
+
+当前官方模型 ID 为 `deepseek-flash`；DeepSeek 2026-12-14 更新说明该 ID 指向 V4.1 Flash-1214。正式实验仍须在伦理审批、获批知情同意文本、身份操纵及事后说明完成后，才可将 `MODE` 改为 `live` 并设置 `ETHICS_APPROVED=YES`。不要为了测试 API 而绕过该启动保护。
 
 ## Credamo 设置（不依赖特殊嵌入功能）
 
