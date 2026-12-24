@@ -337,7 +337,9 @@ def test_dual_group_links_and_default_random():
     r_bad = start_participant(c_bad, 'grp-bad-1', group_token='invalid')
     assert r_bad.status_code == 400
 
-    # Four default (no group_token) participants in one block must split 2 AI + 2 human
+    # Fresh block: four default (no group_token) participants must split 2 AI + 2 human
+    with app_module.db() as con:
+        con.execute('DELETE FROM allocation_blocks')
     assigned = []
     for idx in range(4):
         c_rand = TestClient(app)

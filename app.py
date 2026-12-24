@@ -354,7 +354,7 @@ def log_admin_event(c, ip: str, username: str, action: str, status: str, detail:
 def current(c, request: Request):
     sid = request.cookies.get('study_session', '')
     row = c.execute('SELECT * FROM sessions WHERE sid=?', (sid,)).fetchone()
-    if row is None or row['mode'] != MODE:
+    if row is None or row['mode'] != MODE or row['status'] == 'withdrawn':
         raise HTTPException(401, '当前会话已失效，请重新进入实验')
     return row
 
@@ -530,7 +530,7 @@ def start(body: Start, request: Request):
     with db() as c:
         c.execute('BEGIN IMMEDIATE')
         existing = c.execute('SELECT * FROM sessions WHERE sid=?', (request.cookies.get('study_session', ''),)).fetchone()
-        if existing is not None and existing['mode'] == MODE:
+        if existing is not None and existing['mode'] == MODE and existing['status'] != 'withdrawn':
             return state(c, existing)
         if external and c.execute('SELECT 1 FROM sessions WHERE external_id=?', (external,)).fetchone():
             raise HTTPException(409, '该编号已有实验记录，请使用原浏览器或联系研究者')
@@ -744,7 +744,9 @@ def withdraw(request: Request):
             "UPDATE sessions SET status='withdrawn',ended=?,pending=NULL,output=NULL,external_id=NULL WHERE pid=?",
             (time.time(), session['pid']),
         )
-        return {'status': 'withdrawn'}
+        response = JSONResponse({'status': 'withdrawn'})
+        response.delete_cookie('study_session')
+        return response
 
 
 # ---------------------------------------------------------------------------
