@@ -20,12 +20,15 @@ import app as app_module
 from app import app
 
 
-def start_participant(client, external_id):
-    return client.post('/api/start', json={
+def start_participant(client, external_id, group_token=''):
+    payload = {
         'access_code': 'demo',
         'external_id': external_id,
         'consent': True,
-    })
+    }
+    if group_token:
+        payload['group_token'] = group_token
+    return client.post('/api/start', json=payload)
 
 
 def test_flow_admin_login_filter_and_exports():
@@ -46,7 +49,7 @@ def test_flow_admin_login_filter_and_exports():
     assert client.get('/api/state').status_code == 401
     assert client.post('/api/start', json={'access_code': 'wrong', 'consent': True}).status_code == 403
 
-    started = start_participant(client, 'pilot1')
+    started = start_participant(client, 'pilot1', group_token='a')
     assert started.status_code == 200
     state = started.json()
     assert state['turns'] == 0
@@ -317,4 +320,31 @@ def test_admin_runtime_settings_backup_and_api_test(monkeypatch):
     test_res = admin_client.post('/admin/test-api', follow_redirects=False)
     assert test_res.status_code == 302
     assert 'FAILED' in test_res.headers['location']
+
+
+def test_dual_group_links_and_default_random():
+    c_ai = TestClient(app)
+    r_ai = start_participant(c_ai, 'grp-ai-1', group_token='a')
+    assert r_ai.status_code == 200
+    assert r_ai.json()['condition'] == 'ai'
+
+    c_human = TestClient(app)
+    r_human = start_participant(c_human, 'grp-human-1', group_token='b')
+    assert r_human.status_code == 200
+    assert r_human.json()['condition'] == 'human'
+
+    c_bad = TestClient(app)
+    r_bad = start_participant(c_bad, 'grp-bad-1', group_token='invalid')
+    assert r_bad.status_code == 400
+
+    # Four default (no group_token) participants in one block must split 2 AI + 2 human
+    assigned = []
+    for idx in range(4):
+        c_rand = TestClient(app)
+        res = start_participant(c_rand, f'grp-rand-{idx}')
+        assert res.status_code == 200
+        assigned.append(res.json()['condition'])
+    assert assigned.count('ai') == 2
+    assert assigned.count('human') == 2
+
 

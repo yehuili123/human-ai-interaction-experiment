@@ -37,9 +37,12 @@ def env_bool(name: str, default: bool) -> bool:
 
 
 MODE = os.getenv('MODE', 'demo').lower()
-PILOT_CONDITION = os.getenv('PILOT_CONDITION', 'ai').lower()
+PILOT_CONDITION = os.getenv('PILOT_CONDITION', 'random').lower()
 ASSIGNMENT_METHOD = os.getenv('ASSIGNMENT_METHOD', 'permuted_block').lower()
 AI_RATIO = float(os.getenv('AI_RATIO', '0.5'))
+ALLOW_GROUP_LINK = env_bool('ALLOW_GROUP_LINK', True)
+AI_GROUP_TOKEN = os.getenv('AI_GROUP_TOKEN', 'a').strip() or 'a'
+HUMAN_GROUP_TOKEN = os.getenv('HUMAN_GROUP_TOKEN', 'b').strip() or 'b'
 
 KEY = os.getenv('DEEPSEEK_API_KEY', '').strip()
 MODEL = os.getenv('DEEPSEEK_MODEL', 'deepseek-flash').strip()
@@ -322,6 +325,7 @@ class Start(BaseModel):
     access_code: str = Field(max_length=100)
     external_id: str = Field(default='', max_length=80)
     consent: bool
+    group_token: str = Field(default='', max_length=40)
 
 
 class Chat(BaseModel):
@@ -533,7 +537,17 @@ def start(body: Start, request: Request):
         if c.execute("SELECT COUNT(*) FROM sessions WHERE mode=? AND status != 'withdrawn'", (MODE,)).fetchone()[0] >= MAX_SESSIONS:
             raise HTTPException(409, '实验名额已满，请联系研究者')
 
-        if MODE == 'live':
+        token = body.group_token.strip()
+        if ALLOW_GROUP_LINK and token:
+            if hmac.compare_digest(token.encode('utf-8'), AI_GROUP_TOKEN.encode('utf-8')):
+                condition = 'ai'
+                assignment_method = f'{MODE}:link_fixed:ai'
+            elif hmac.compare_digest(token.encode('utf-8'), HUMAN_GROUP_TOKEN.encode('utf-8')):
+                condition = 'human'
+                assignment_method = f'{MODE}:link_fixed:human'
+            else:
+                raise HTTPException(400, '实验分组链接无效，请核对研究者提供的链接')
+        elif MODE == 'live':
             condition = allocate_live_condition(c)
             assignment_method = f'live:{ASSIGNMENT_METHOD}'
         elif MODE == 'pilot':
@@ -544,8 +558,8 @@ def start(body: Start, request: Request):
                 condition = PILOT_CONDITION
                 assignment_method = f'pilot_fixed:{PILOT_CONDITION}'
         else:
-            condition = 'ai'
-            assignment_method = 'demo_fixed:ai'
+            condition = allocate_live_condition(c)
+            assignment_method = f'demo:{ASSIGNMENT_METHOD}'
 
         overrides = get_runtime_overrides(c)
         partner = partner_for(condition, overrides)
@@ -1158,6 +1172,11 @@ def dashboard(
         sel = ' selected' if val == cur else ''
         return f'<option value="{html.escape(val)}"{sel}>{html.escape(label)}</option>'
 
+    base_origin = str(request.base_url).rstrip('/')
+    random_link = f'{base_origin}/'
+    ai_link = f'{base_origin}/?g={AI_GROUP_TOKEN}'
+    human_link = f'{base_origin}/?g={HUMAN_GROUP_TOKEN}'
+
     page = f'''<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <link rel="stylesheet" href="/static/style.css"><title>研究者后台</title><main class="admin-main">
     <header>
@@ -1172,6 +1191,14 @@ def dashboard(
       <div><strong>{withdrawn}</strong><span>已退出</span></div>
       <div><strong>{ai_count}</strong><span>AI 同事组</span></div>
       <div><strong>{human_count}</strong><span>人类同事组</span></div>
+    </div>
+
+    <h2>实验投放链接（单链接随机 / 双链接分组）</h2>
+    <div class="status-box">
+      <div><strong>单链接（自动随机分配）：</strong><code>{html.escape(random_link)}</code></div>
+      <div><strong>AI 同事专属链接：</strong><code>{html.escape(ai_link)}</code></div>
+      <div><strong>人类同事专属链接：</strong><code>{html.escape(human_link)}</code></div>
+      <div class="muted">说明：可在链接后附加 <code>&amp;pid=问卷编号</code>（单链接用 <code>?pid=问卷编号</code>）。分组代号可通过环境变量 <code>AI_GROUP_TOKEN</code> / <code>HUMAN_GROUP_TOKEN</code> 自定义，被试端会自动隐藏地址栏分组参数。</div>
     </div>
 
     <h2>系统状态与模型连通性</h2>

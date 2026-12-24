@@ -1,5 +1,5 @@
 const $ = id => document.getElementById(id);
-let s = null, busy = false, baseTime = 0, baseAt = 0, configuration = null;
+let s = null, busy = false, baseTime = 0, baseAt = 0, configuration = null, groupToken = '';
 
 async function api(path, body) {
   const response = await fetch('/api/' + path, {
@@ -87,8 +87,15 @@ async function init() {
   try {
     configuration = await api('config');
     $('consent').textContent = configuration.consent;
-    const externalId = new URLSearchParams(location.search).get('pid');
+    const params = new URLSearchParams(location.search);
+    const externalId = params.get('pid');
     if (externalId) $('external').value = externalId;
+    groupToken = (params.get('g') || '').trim();
+    if (groupToken && history.replaceState) {
+      params.delete('g');
+      const cleanQuery = params.toString();
+      history.replaceState(null, '', location.pathname + (cleanQuery ? '?' + cleanQuery : ''));
+    }
     try { render(await api('state')); }
     catch (error) {
       if (error.status === 401) page('start');
@@ -104,7 +111,8 @@ $('begin').onclick = async () => {
     render(await api('start', {
       access_code: $('access').value,
       external_id: $('external').value,
-      consent: $('agree').checked
+      consent: $('agree').checked,
+      group_token: groupToken
     }));
   } catch (error) { showError(error); }
   finally { $('begin').disabled = false; }
