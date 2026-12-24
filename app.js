@@ -38,8 +38,10 @@ function controls() {
   $('turns').textContent = `有效互动 ${s.turns} / ${s.min_turns} 轮（最多 ${s.max_turns} 轮）`;
   $('send').disabled = busy || s.turns >= s.max_turns || !$('message').value.trim();
   $('finish').disabled = busy || remain > 0 || s.turns < s.min_turns || !$('output').value.trim();
+  const partnerName = s.partner?.name || '互动伙伴';
+  const busyText = s.condition === 'human' ? `${partnerName} 正在输入……` : `${partnerName} 正在生成回复……`;
   $('hint').textContent = busy
-    ? '互动伙伴正在回复……'
+    ? busyText
     : s.turns >= s.max_turns
       ? '已达到互动上限，请在满足最低时间后提交。'
       : '请根据对话内容自然交流，无需发送无意义的消息。';
@@ -108,6 +110,27 @@ $('begin').onclick = async () => {
   finally { $('begin').disabled = false; }
 };
 
+function appendTypingIndicator(userText) {
+  const history = $('history');
+  const userBubble = document.createElement('div');
+  userBubble.className = 'bubble user pending-user';
+  userBubble.textContent = userText;
+  history.append(userBubble);
+
+  const typing = document.createElement('div');
+  typing.className = 'bubble assistant typing-indicator';
+  typing.id = 'typing-indicator';
+  const label = document.createElement('span');
+  const partnerName = s?.partner?.name || '互动伙伴';
+  label.textContent = s?.condition === 'human' ? `${partnerName} 正在输入` : `${partnerName} 正在回复`;
+  const dots = document.createElement('span');
+  dots.className = 'typing-dots';
+  dots.innerHTML = '<i></i><i></i><i></i>';
+  typing.append(label, dots);
+  history.append(typing);
+  history.scrollTop = history.scrollHeight;
+}
+
 $('chat-form').onsubmit = async event => {
   event.preventDefault();
   if (busy || !s || s.turns >= s.max_turns) return;
@@ -115,13 +138,15 @@ $('chat-form').onsubmit = async event => {
   if (!message) return;
   busy = true;
   showError();
+  $('message').value = '';
+  appendTypingIndicator(message);
   controls();
   try {
     const requestId = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const result = await api('chat', {message, request_id: requestId});
-    $('message').value = '';
     render(result);
   } catch (error) {
+    $('message').value = message;
     showError(error);
     try { render(await api('state')); } catch (_) {}
   } finally {
