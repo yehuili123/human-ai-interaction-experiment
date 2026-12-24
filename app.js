@@ -11,7 +11,11 @@ async function api(path, body) {
   let json;
   try { json = await response.json(); } catch { throw Error('网络响应异常，请重试'); }
   if (!response.ok) {
-    const error = Error(typeof json.detail === 'string' ? json.detail : '提交内容无效');
+    let msg = `请求失败（HTTP ${response.status}），请稍后重试`;
+    if (typeof json.detail === 'string') msg = json.detail;
+    else if (response.status >= 500) msg = `服务正在启动或响应异常（HTTP ${response.status}），请稍候几秒再试`;
+    else if (response.status === 422) msg = '提交内容格式有误，请检查输入框是否为空或超长';
+    const error = Error(msg);
     error.status = response.status;
     throw error;
   }

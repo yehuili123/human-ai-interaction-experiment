@@ -151,8 +151,9 @@ def test_typing_delay_scales_with_reply_length(monkeypatch):
 
 def test_pilot_calls_deepseek_async_and_uses_full_history(monkeypatch):
     class FakeResponse:
-        def __init__(self, text):
+        def __init__(self, text, status_code=200):
             self.text = text
+            self.status_code = status_code
 
         def raise_for_status(self):
             return None
@@ -200,7 +201,7 @@ def test_pilot_calls_deepseek_async_and_uses_full_history(monkeypatch):
     assert len(calls) == 1
     assert calls[0][0] == 'https://api.deepseek.com/chat/completions'
     assert calls[0][1]['json']['model'] == 'deepseek-flash'
-    assert calls[0][1]['json']['thinking'] == {'type': 'disabled'}
+    assert 'thinking' not in calls[0][1]['json']
     assert calls[0][1]['json']['messages'][-1] == {'role': 'user', 'content': '我认为轻便和防漏最重要。'}
 
     second = client.post('/api/chat', json={

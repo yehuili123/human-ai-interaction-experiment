@@ -634,17 +634,26 @@ async def chat(body: Chat, request: Request):
             payload = {
                 'model': session_model,
                 'messages': messages,
-                'thinking': {'type': THINKING_MODE},
                 'temperature': session_temp,
                 'max_tokens': session_max_tokens,
                 'stream': False,
             }
+            if THINKING_MODE == 'enabled':
+                payload['thinking'] = {'type': 'enabled'}
             async with httpx.AsyncClient(timeout=httpx.Timeout(60, connect=10)) as client:
                 response = await client.post(
                     f'{API_BASE}/chat/completions',
                     headers={'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json'},
                     json=payload,
                 )
+                if response.status_code == 400 and session_model != 'deepseek-chat' and 'model' in response.text.lower():
+                    logger.warning('Model %s rejected with HTTP 400; retrying with deepseek-chat', session_model)
+                    payload['model'] = 'deepseek-chat'
+                    response = await client.post(
+                        f'{API_BASE}/chat/completions',
+                        headers={'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json'},
+                        json=payload,
+                    )
             response.raise_for_status()
             data = response.json()
             reply = (data['choices'][0]['message']['content'] or '').strip()
@@ -655,8 +664,9 @@ async def chat(body: Chat, request: Request):
     except Exception as exc:
         api_latency_ms = int((time.monotonic() - t_start) * 1000)
         if isinstance(exc, httpx.HTTPStatusError):
-            err_label = f'HTTP_{exc.response.status_code}'
-            logger.warning('DeepSeek API returned HTTP %s', exc.response.status_code)
+            body_snippet = re.sub(r'\s+', ' ', (exc.response.text or ''))[:180]
+            err_label = f'HTTP_{exc.response.status_code}: {body_snippet}' if body_snippet else f'HTTP_{exc.response.status_code}'
+            logger.warning('DeepSeek API returned HTTP %s: %s', exc.response.status_code, body_snippet)
         else:
             err_label = type(exc).__name__
             logger.warning('DeepSeek API request failed (%s)', err_label)
@@ -1322,26 +1332,36 @@ async def admin_test_api(
 
     t0 = time.monotonic()
     try:
+        test_payload = {
+            'model': MODEL,
+            'messages': [{'role': 'user', 'content': '请仅回复：连接正常'}],
+            'max_tokens': 16,
+            'stream': False,
+        }
+        if THINKING_MODE == 'enabled':
+            test_payload['thinking'] = {'type': 'enabled'}
         async with httpx.AsyncClient(timeout=httpx.Timeout(20, connect=8)) as client:
             resp = await client.post(
                 f'{API_BASE}/chat/completions',
                 headers={'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json'},
-                json={
-                    'model': MODEL,
-                    'messages': [{'role': 'user', 'content': '请仅回复：连接正常'}],
-                    'thinking': {'type': THINKING_MODE},
-                    'max_tokens': 16,
-                    'stream': False,
-                },
+                json=test_payload,
             )
+            if resp.status_code == 400 and MODEL != 'deepseek-chat' and 'model' in resp.text.lower():
+                test_payload['model'] = 'deepseek-chat'
+                resp = await client.post(
+                    f'{API_BASE}/chat/completions',
+                    headers={'Authorization': 'Bearer ' + KEY, 'Content-Type': 'application/json'},
+                    json=test_payload,
+                )
         resp.raise_for_status()
         data = resp.json()
         elapsed_ms = int((time.monotonic() - t0) * 1000)
-        returned_model = data.get('model', MODEL)
+        returned_model = data.get('model', test_payload['model'])
         msg = f'OK（模型：{returned_model}，耗时 {elapsed_ms}ms）'
         status_str = 'ok'
     except httpx.HTTPStatusError as exc:
-        msg = f'FAILED: HTTP {exc.response.status_code}（请检查 API Key、余额或模型名称 {MODEL}）'
+        body_snippet = re.sub(r'\s+', ' ', (exc.response.text or ''))[:140]
+        msg = f'FAILED: HTTP {exc.response.status_code}（{body_snippet or "请检查 API Key、余额或模型名称"}）'
         status_str = 'failed'
     except Exception as exc:
         msg = f'FAILED: {type(exc).__name__}'
