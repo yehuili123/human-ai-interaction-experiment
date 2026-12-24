@@ -164,8 +164,16 @@ $('chat-form').onsubmit = async event => {
   } finally {
     busy = false;
     controls();
+    if ($('message') && !$('message').disabled) $('message').focus();
   }
 };
+
+$('message').addEventListener('keydown', event => {
+  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
+    event.preventDefault();
+    if (!$('send').disabled) $('chat-form').requestSubmit();
+  }
+});
 
 $('message').addEventListener('input', controls);
 $('output').addEventListener('input', controls);
@@ -178,11 +186,13 @@ $('finish').onclick = async () => {
   finally { busy = false; controls(); }
 };
 
-$('withdraw').onclick = async () => {
-  if (!confirm('确定退出并删除本环节的聊天记录？')) return;
-  try { await api('withdraw', {}); page('withdrawn'); }
-  catch (error) { showError(error); }
-};
+if ($('withdraw')) {
+  $('withdraw').onclick = async () => {
+    if (!confirm('确定退出并删除本环节的聊天记录？')) return;
+    try { await api('withdraw', {}); page('withdrawn'); }
+    catch (error) { showError(error); }
+  };
+}
 
 $('copy').onclick = async () => {
   try {
